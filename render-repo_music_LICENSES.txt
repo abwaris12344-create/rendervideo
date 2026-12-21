@@ -1,0 +1,3 @@
+Put licensed .mp3 files in this folder (YouTube Audio Library, Pixabay Music, etc.).
+For every track, record: file name, source URL, licence, and any required attribution.
+The renderer only uses files from this folder. If it is empty, the video has no music.

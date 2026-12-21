@@ -1,0 +1,59 @@
+name: Render video
+
+on:
+  repository_dispatch:
+    types: [render_video]
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'Paste the client_payload JSON (config + video) for a manual test'
+        required: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Python packages
+        run: pip install -r requirements.txt
+
+      - name: Write payload
+        env:
+          DISPATCH_PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          MANUAL_PAYLOAD: ${{ github.event.inputs.payload }}
+        run: |
+          if [ -n "$MANUAL_PAYLOAD" ]; then echo "$MANUAL_PAYLOAD" > payload.json; else echo "$DISPATCH_PAYLOAD" > payload.json; fi
+          python -c "import json; d=json.load(open('payload.json')); print('topic:', d['video']['topic'])"
+
+      - name: Render
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: python render.py payload.json
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ github.run_id }}
+          path: |
+            out/video.mp4
+            out/thumbnail.png
+            out/metadata.json
+            out/credits.txt
+
+      - name: Send to Telegram (optional)
+        if: ${{ env.TG_TOKEN != '' }}
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          TITLE=$(python -c "import json; print(json.load(open('out/metadata.json'))['title'])")
+          curl -s -F chat_id="$TG_CHAT" -F caption="Ready for review: $TITLE" -F video=@out/video.mp4 "https://api.telegram.org/bot$TG_TOKEN/sendVideo" > /dev/null || true
